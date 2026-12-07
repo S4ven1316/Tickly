@@ -1,0 +1,10 @@
+{
+  "description": "A playful, streamlined task tracker for students and developers to prioritize deadlines, manage projects, and stay focused on what to do next.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
