@@ -85,7 +85,6 @@ grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.categories to authenticated;
 grant select, insert, update, delete on public.tasks to authenticated;
 grant select, insert, update, delete on public.subtasks to authenticated;
-grant select on public.profiles to anon;
 
 drop policy if exists "Users manage their own profile" on public.profiles;
 create policy "Users manage their own profile" on public.profiles

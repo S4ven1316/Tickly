@@ -9,11 +9,7 @@ import AiFloatingButton from "./components/AiFloatingButton";
 import Navbar from "./components/Navbar";
 import { Workspace } from "./components/Workspace";
 import { getCurrentSession, logout, onAuthStateChange, toAppUser } from "./services/authService";
-import {
-  checkSupabaseConnection,
-  isSupabaseConfigured,
-} from "./lib/supabaseClient";
-import type { SupabaseConnectionStatus } from "./lib/supabaseClient";
+import { isSupabaseConfigured } from "./lib/supabaseClient";
 
 const THEME = "taskly.theme";
 
@@ -33,40 +29,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncError, setSyncError] = useState("");
-  const [connectionStatus, setConnectionStatus] = useState<SupabaseConnectionStatus>(
-    isSupabaseConfigured ? "checking" : "not-configured",
-  );
   const reportSyncError = useCallback((message: string) => setSyncError(message), []);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    let active = true;
-    const check = () => {
-      if (!navigator.onLine) {
-        setConnectionStatus("unavailable");
-        return;
-      }
-      setConnectionStatus("checking");
-      checkSupabaseConnection()
-        .then((status) => {
-          if (active) setConnectionStatus(status);
-        })
-        .catch(() => {
-          if (active) setConnectionStatus("unavailable");
-        });
-    };
-    const markOffline = () => setConnectionStatus("unavailable");
-    check();
-    const timer = window.setInterval(check, 30000);
-    window.addEventListener("online", check);
-    window.addEventListener("offline", markOffline);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener("online", check);
-      window.removeEventListener("offline", markOffline);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -122,38 +85,6 @@ export default function App() {
           onLogin={() => setAuthOpen(true)}
           onLogout={signOut}
         />
-        <div className="mx-auto max-w-7xl px-4 pt-3" role="status" aria-live="polite">
-          <div
-            title={
-              connectionStatus === "setup-required"
-                ? "Koneksi ke Supabase berhasil, tetapi schema.sql belum siap atau belum memiliki izin yang dibutuhkan."
-                : undefined
-            }
-            className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white/80 px-3 py-1 text-xs font-semibold text-slate-600 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                connectionStatus === "connected"
-                  ? "bg-emerald-500"
-                  : connectionStatus === "checking"
-                    ? "animate-pulse bg-amber-400"
-                    : connectionStatus === "not-configured"
-                      ? "bg-slate-400"
-                      : "bg-rose-500"
-              }`}
-            />
-            Supabase:{" "}
-            {connectionStatus === "connected"
-              ? lang === "en" ? "Connected" : "Tersambung"
-              : connectionStatus === "checking"
-                ? lang === "en" ? "Checking..." : "Memeriksa..."
-                : connectionStatus === "not-configured"
-                  ? lang === "en" ? "Not configured" : "Belum dikonfigurasi"
-                  : connectionStatus === "setup-required"
-                    ? lang === "en" ? "Schema/permissions required" : "Schema/izin diperlukan"
-                    : lang === "en" ? "Connection failed" : "Koneksi gagal"}
-          </div>
-        </div>
         {syncError && (
           <div
             role="status"
