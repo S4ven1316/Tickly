@@ -23,7 +23,6 @@ export { DEFAULT_CATEGORIES, seed } from "./data/initialData";
 export { DEFAULT_SETTINGS, fixColor, normalizeSettings } from "./data/settings";
 export { dateKey, HOUR, keyToDate, uid } from "./utils/common";
 export { loadWorkspace, saveWorkspace } from "./hooks/workspaceStorage";
-export { getUsers, loginUser, registerUser, SESSION } from "./hooks/authStorage";
 export { effUrgency, isMepet, priorityScore, prefs, WEIGHT } from "./utils/priority";
 export {
   assessDay,
@@ -74,6 +73,7 @@ export type Task = {
   createdAt: number;
   completedAt?: number;
   sample?: boolean;
+  focusOrder?: number | null;
 };
 export type ChatAction =
   | { type: "subtasks"; taskId: string; items: string[] }
@@ -131,7 +131,7 @@ export type BackupData = {
   focus: FocusState;
   settings: Settings;
 };
-export type User = { id: string; name: string; email: string; hash: string };
+export type User = { id: string; name: string; email: string };
 export type PlanItem = {
   key: string;
   task: Task;

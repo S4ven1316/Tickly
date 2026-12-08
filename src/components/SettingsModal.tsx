@@ -204,7 +204,7 @@ export function SettingsModal({
         <p className="px-6 text-xs text-slate-400">{t("Perubahan tersimpan otomatis.")}</p>
         <div
           role="tablist"
-          className="mx-6 mt-3 flex min-w-0 gap-1 overflow-x-auto overscroll-x-contain rounded-2xl bg-stone-100 p-1 text-sm font-bold dark:bg-slate-900/50"
+          className="mx-6 mt-3 grid min-w-0 grid-cols-2 gap-1 rounded-2xl bg-stone-100 p-1 text-sm font-bold sm:grid-cols-4 dark:bg-slate-900/50"
         >
           {tabs.map((x) => (
             <button
@@ -212,7 +212,7 @@ export function SettingsModal({
               role="tab"
               aria-selected={tab === x.id}
               onClick={() => setTab(x.id)}
-              className={`min-h-10 shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-center transition ${tab === x.id ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500 dark:text-slate-300"}`}
+              className={`min-h-11 w-full min-w-0 whitespace-normal break-words rounded-xl px-2 py-2 text-center text-xs leading-tight transition sm:text-sm ${tab === x.id ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-500 dark:text-slate-300"}`}
             >
               {x.label}
             </button>

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import type * as React from "react";
-import { askAssistant, assessDay, buildBackup, buildWeek, dateKey, dayLabel, effUrgency, estMin, fmtDate, getUsers, HOUR, horizonOf, inDays, isMepet, keyToDate, loadWorkspace, loginUser, normalizeSettings, parseBackup, planItemOf, prefs, priorityScore, registerUser, saveWorkspace, seed, subProgress, suggestFocus, suggestions, timeStatus, toLocalInput, trimDay, uid, WEIGHT } from "../lib";
-import type { AssistantCtx, BackupData, CatDef, Category, ChatMsg, ColorKey, FocusState, Lang, PlanItem, Settings, SortKey, Subtask, Task, TaskDraft, Urgency, User, WeekDay } from "../lib";
-import { catBadge, COLORS, FoxFace, Icon, ICONS, TONE, URGENCY } from "../ui";
-import { EN, I18nContext, LANG_KEY, useI18n } from "../i18n";
+import type { User } from "../lib";
+import { Icon, ICONS } from "../ui";
+import { useI18n } from "../i18n";
 import { useEsc } from "../hooks/useEsc";
+import { login, register } from "../services/authService";
 
 export function AuthModal({
   onClose,
@@ -13,25 +13,50 @@ export function AuthModal({
   onClose: () => void;
   onDone: (u: User | null) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   useEsc(onClose);
+
+  const showAuthError = (message: string) => {
+    if (/email rate limit exceeded|rate limit.*email/i.test(message)) {
+      setError(
+        lang === "en"
+          ? "Supabase temporarily limited verification emails. Wait before trying again, or configure a custom SMTP provider in Supabase Authentication settings."
+          : "Supabase membatasi email verifikasi untuk sementara. Tunggu sebelum mencoba lagi, atau atur SMTP kustom di Supabase → Authentication → SMTP Settings.",
+      );
+      return;
+    }
+    setError(message);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const r =
-      mode === "login"
-        ? await loginUser(email, pw)
-        : await registerUser(name, email, pw);
-    setBusy(false);
-    if (r.error) return setError(r.error);
-    onDone(r.user!);
+    try {
+      const result =
+        mode === "login" ? await login(email, pw) : await register(name, email, pw);
+      if (result.error) {
+        showAuthError(result.error);
+        return;
+      }
+      if (result.message) {
+        setMessage(result.message);
+        return;
+      }
+      if (result.user) onDone(result.user);
+    } catch (reason) {
+      showAuthError(
+        reason instanceof Error ? reason.message : "Tidak dapat menghubungi Supabase.",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
   const field =
     "w-full rounded-xl border border-stone-200 bg-transparent px-3.5 py-2.5 text-sm outline-none focus:border-orange-300 focus:ring-4 focus:ring-orange-200/50 dark:border-white/10 dark:focus:ring-orange-400/20";
@@ -58,7 +83,7 @@ export function AuthModal({
           {mode === "login" ? t("Selamat datang kembali") : t("Buat akunmu")}
         </h2>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          {t("Data tersimpan di browser ini (simulasi akun lokal).")}
+          {t("Akun dan data tersinkron aman melalui Supabase.")}
         </p>
         <div className="mt-5 grid grid-cols-2 rounded-xl bg-stone-100 p-1 text-sm font-bold dark:bg-slate-900/60">
           {(["login", "register"] as const).map((m) => (
@@ -67,6 +92,7 @@ export function AuthModal({
               onClick={() => {
                 setMode(m);
                 setError("");
+                setMessage("");
               }}
               className={`rounded-lg py-1.5 transition ${mode === m ? "bg-white shadow-sm dark:bg-slate-700" : "text-slate-400"}`}
             >
@@ -103,7 +129,12 @@ export function AuthModal({
             }
           />
           {error && (
-            <p className="text-xs font-medium text-rose-500">{t(error)}</p>
+            <p role="alert" className="text-xs font-medium text-rose-500">{t(error)}</p>
+          )}
+          {message && (
+            <p role="status" className="text-xs font-medium text-emerald-600 dark:text-emerald-300">
+              {t(message)}
+            </p>
           )}
           <button
             disabled={busy}

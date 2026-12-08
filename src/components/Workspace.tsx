@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 import {
   assessDay,
@@ -10,6 +10,7 @@ import {
   HOUR,
   horizonOf,
   isMepet,
+  loadWorkspace,
   normalizeSettings,
   planItemOf,
   prefs,
@@ -37,7 +38,10 @@ import { useI18n } from "../i18n";
 import type { AppCtl, Filter, Sort } from "./shared";
 
 import { useEsc } from "../hooks/useEsc";
-import { useInitialWorkspace, usePersistWorkspace } from "../hooks/useWorkspaceStorage";
+import { useInitialWorkspace } from "../hooks/useWorkspaceStorage";
+import { wsKey as workspaceStorageKey } from "../hooks/workspaceStorage";
+import { loadSettings, saveCategories, saveSettings } from "../services/settingsService";
+import { loadTasks, normalizeCloudTaskIds, saveTasks } from "../services/taskService";
 import { WeekView } from "./SevenDayPlanner";
 import { OverloadGuard } from "./WarningModals";
 import { EmptyState } from "./TaskListSection";
@@ -59,6 +63,7 @@ export function Workspace({
   setAiOpen,
   settingsOpen,
   setSettingsOpen,
+  onSyncError,
   ctl,
 }: {
   wsKey: string;
@@ -67,6 +72,7 @@ export function Workspace({
   setAiOpen: (v: boolean) => void;
   settingsOpen: boolean;
   setSettingsOpen: (v: boolean) => void;
+  onSyncError: (message: string) => void;
   ctl: AppCtl;
 }) {
   const { t, lang } = useI18n();
@@ -76,6 +82,8 @@ export function Workspace({
   const [chat, setChat] = useState<ChatMsg[]>(init.chat);
   const [focusState, setFocusState] = useState<FocusState>(init.focus);
   const [settings, setSettings] = useState<Settings>(init.settings);
+  const [cloudReady, setCloudReady] = useState(!ctl.user);
+  const syncQueue = useRef(Promise.resolve());
   const [guard, setGuard] = useState<{
     fresh: PlanItem[];
     moved: PlanItem[];
@@ -107,7 +115,119 @@ export function Workspace({
     }),
     [tasks, cats, chat, focusState, settings],
   );
-  usePersistWorkspace(wsKey, workspaceData);
+  useEffect(() => {
+    if (!ctl.user) {
+      localStorage.setItem(workspaceStorageKey(wsKey), JSON.stringify(workspaceData));
+    }
+  }, [ctl.user, wsKey, workspaceData]);
+
+  useEffect(() => {
+    const userId = ctl.user?.id;
+    if (!userId) {
+      setCloudReady(true);
+      return;
+    }
+    let cancelled = false;
+    setCloudReady(false);
+    Promise.all([loadTasks(userId), loadSettings(userId)])
+      .then(async ([remoteTasks, remoteSettings]) => {
+        if (cancelled) return;
+        const hasGuestStorage = Boolean(
+          localStorage.getItem(workspaceStorageKey("guest")) ||
+            localStorage.getItem("taskly.tasks.v2"),
+        );
+        let nextTasks = remoteTasks;
+        let nextCategories = remoteSettings.categories;
+        let nextSettings = remoteSettings.settings;
+        let nextLanguage = remoteSettings.language;
+        let nextTheme = remoteSettings.theme;
+        let nextChat = [] as ChatMsg[];
+        let nextFocus: FocusState = {
+          mode: "manual",
+          ids: remoteTasks
+            .filter((task) => task.focusOrder !== null && task.focusOrder !== undefined)
+            .sort((a, b) => (a.focusOrder ?? 0) - (b.focusOrder ?? 0))
+            .map((task) => task.id),
+        };
+        const local = hasGuestStorage ? loadWorkspace("guest", lang) : null;
+        if (!remoteTasks.length && local?.tasks.some((task) => !task.sample)) {
+          const shouldMigrate = window.confirm(
+            lang === "en"
+              ? "You have local Guest Mode tasks. Sync/move them to this account?"
+              : "Ada tugas lokal di Guest Mode. Sinkronkan/pindahkan tugas lokal ke akun ini?",
+          );
+          if (shouldMigrate) {
+            const localTasks = local.tasks.filter((task) => !task.sample);
+            const normalized = normalizeCloudTaskIds(localTasks);
+            const localFocus = local.focus.ids.map((key) => {
+              for (const [oldId, newId] of normalized.idMap) {
+                if (key === oldId) return newId;
+                if (key.startsWith(`${oldId}:`)) return `${newId}${key.slice(oldId.length)}`;
+              }
+              return key;
+            });
+            await saveCategories(userId, local.categories);
+            await saveSettings(userId, local.settings, ctl.user?.name, {
+              language: lang,
+              theme: ctl.dark ? "dark" : "light",
+            });
+            nextTasks = await saveTasks(userId, normalized.tasks, local.categories, localFocus);
+            nextCategories = local.categories;
+            nextSettings = local.settings;
+            nextLanguage = lang;
+            nextTheme = ctl.dark ? "dark" : "light";
+            nextChat = local.chat;
+            nextFocus = { ...local.focus, ids: localFocus };
+          }
+        }
+        if (cancelled) return;
+        ctl.setLang(nextLanguage);
+        ctl.setDark(nextTheme === "dark");
+        setTasks(nextTasks);
+        setCats(nextCategories);
+        setSettings(nextSettings);
+        setSort(nextSettings.defaultSort);
+        setChat(nextChat);
+        setFocusState(nextFocus);
+        setCloudReady(true);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) onSyncError(error instanceof Error ? error.message : "Gagal memuat data akun.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctl.user?.id]);
+
+  useEffect(() => {
+    if (!ctl.user || !cloudReady) return;
+    const timer = window.setTimeout(() => {
+      syncQueue.current = syncQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          await saveTasks(ctl.user!.id, tasks, cats, focusState.ids);
+          await saveSettings(ctl.user!.id, settings, ctl.user!.name, {
+            language: ctl.lang,
+            theme: ctl.dark ? "dark" : "light",
+          });
+        });
+      syncQueue.current.catch((error: unknown) =>
+        onSyncError(error instanceof Error ? error.message : "Perubahan belum tersinkron."),
+      );
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [
+    ctl.user?.id,
+    ctl.user?.name,
+    ctl.lang,
+    ctl.dark,
+    cloudReady,
+    tasks,
+    cats,
+    settings,
+    focusState,
+    onSyncError,
+  ]);
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(i);
